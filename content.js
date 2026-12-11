@@ -293,6 +293,48 @@
       background-color: #e5e7eb;
       margin: 2rem 0;
     }
+
+    .md-viewer-body .mermaid-diagram {
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+      margin: 0 0 1.25rem 0;
+    }
+
+    .md-viewer-body .mermaid-diagram svg {
+      max-width: 100%;
+      height: auto;
+      flex-shrink: 0;
+    }
+
+    .md-viewer-body .mermaid-error {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: left;
+      border: 1.5px solid #ef4444;
+      background-color: #fef2f2;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 0 0 1.25rem 0;
+    }
+
+    .md-viewer-body .mermaid-error-title {
+      font-weight: 700;
+      color: #b91c1c;
+      margin-bottom: 4px;
+    }
+
+    .md-viewer-body .mermaid-error-message {
+      color: #7f1d1d;
+      font-size: 0.9em;
+      white-space: pre-wrap;
+      margin-bottom: 10px;
+    }
+
+    .md-viewer-body .mermaid-error pre {
+      margin: 0;
+    }
   `;
   document.head.appendChild(styleEl);
 
@@ -340,11 +382,137 @@
   document.body.innerHTML = "";
   document.body.appendChild(container);
 
+  function buildMermaidErrorBox(errorMessage, sourceText) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "mermaid-diagram mermaid-error";
+
+    const titleEl = document.createElement("div");
+    titleEl.className = "mermaid-error-title";
+    titleEl.textContent = "Mermaid diagram error";
+
+    const msgEl = document.createElement("div");
+    msgEl.className = "mermaid-error-message";
+    msgEl.textContent = errorMessage;
+
+    const preEl = document.createElement("pre");
+    const codeEl = document.createElement("code");
+    codeEl.textContent = sourceText;
+    preEl.appendChild(codeEl);
+
+    wrapper.appendChild(titleEl);
+    wrapper.appendChild(msgEl);
+    wrapper.appendChild(preEl);
+    return wrapper;
+  }
+
+  function renderMermaidBlocksInPreview(previewRoot) {
+    const codeBlocks = Array.from(previewRoot.querySelectorAll("pre > code.language-mermaid"));
+    if (codeBlocks.length === 0) {
+      return;
+    }
+
+    const sources = codeBlocks.map((codeEl) => codeEl.textContent || "");
+    const token = (globalThis.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed; left:-10000px; top:0; width:1200px; height:900px; border:0; visibility:hidden; pointer-events:none;";
+    frame.setAttribute("aria-hidden", "true");
+    frame.setAttribute("tabindex", "-1");
+    frame.src = `${chrome.runtime.getURL("mermaid-frame.html")}?token=${encodeURIComponent(token)}`;
+
+    let settled = false;
+    let requestSent = false;
+    let timeoutId = null;
+
+    function cleanup() {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      window.removeEventListener("message", onMessage);
+      if (frame.parentNode) {
+        frame.parentNode.removeChild(frame);
+      }
+    }
+
+    function sendSources() {
+      if (settled || requestSent || !frame.contentWindow) {
+        return;
+      }
+      requestSent = true;
+      frame.contentWindow.postMessage(
+        {
+          type: "render-mermaid",
+          token,
+          sources
+        },
+        "*"
+      );
+    }
+
+    function onMessage(event) {
+      if (settled || event.source !== frame.contentWindow || !event.data) {
+        return;
+      }
+      if (event.data.token !== token) {
+        return;
+      }
+
+      if (event.data.type === "mermaid-frame-ready") {
+        sendSources();
+        return;
+      }
+
+      if (event.data.type === "mermaid-result" && Array.isArray(event.data.results)) {
+        settled = true;
+        cleanup();
+
+        codeBlocks.forEach((codeEl, idx) => {
+          const preEl = codeEl.parentElement;
+          const res = event.data.results[idx];
+          if (!preEl || !res) {
+            return;
+          }
+          if (res.svg) {
+            const containerEl = document.createElement("div");
+            containerEl.className = "mermaid-diagram";
+            containerEl.innerHTML = res.svg;
+            preEl.replaceWith(containerEl);
+          } else if (res.error) {
+            const fallbackSource = typeof res.source === "string" ? res.source : sources[idx];
+            const errorBox = buildMermaidErrorBox(res.error, fallbackSource);
+            preEl.replaceWith(errorBox);
+          }
+        });
+      }
+    }
+
+    window.addEventListener("message", onMessage);
+    frame.addEventListener("load", sendSources);
+    frame.addEventListener("error", () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+    });
+
+    timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+    }, 15000);
+
+    document.body.appendChild(frame);
+  }
+
   // Wire up tabs
   const tabPreview = document.getElementById("tabPreview");
   const tabRaw = document.getElementById("tabRaw");
   const previewArea = document.getElementById("previewArea");
   const rawArea = document.getElementById("rawArea");
+
+  renderMermaidBlocksInPreview(previewArea);
 
   tabPreview.addEventListener("click", () => {
     tabPreview.classList.add("active");

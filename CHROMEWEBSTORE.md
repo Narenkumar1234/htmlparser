@@ -20,7 +20,7 @@ Now with comprehensive Markdown support! Open `.md` files directly in Chrome wit
 
 Key features:
 • Live HTML, CSS, and JS preview with instant rendering  
-• Complete Markdown (.md) viewer & editor with gorgeous typography
+• Complete Markdown (.md) viewer & editor with gorgeous typography and Mermaid diagram rendering
 • Real-time Scroll Synchronization (sync scroll) between the editor and preview panels
 • Native Chrome file previewer: Renders any `.md` file opened in Chrome with a clean formatted layout
 • Seamless drag-and-drop support: Drop `.html` or `.md` files to load them instantly
@@ -46,6 +46,11 @@ The extension declares content scripts matching file and web schemes:
 ---
 
 ## Release History
+
+### Version 1.3.0
+- Mermaid diagrams: ```mermaid code blocks in Markdown now render as diagrams (flowchart, sequence, class, state, ER, gantt, pie, mindmap and more), in both the editor preview and .md files opened in Chrome.
+- Invalid diagram syntax shows a clear error box with your original code, and the rest of the page keeps rendering.
+- Mermaid is bundled with the extension and only loaded when a document contains a diagram; no remote code, no new permissions.
 
 ### Version 1.2.0
 - External stylesheets and scripts referenced by your HTML (e.g. Bootstrap, Tailwind CDN, Google Fonts) now load in the preview, including protocol-relative `//cdn...` URLs.

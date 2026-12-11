@@ -33,9 +33,17 @@ let previousGridTemplate = "45% 8px 1fr";
 let pendingPreviewHtml = "";
 let companionAssets = new Map(); // lowercased basename -> text, from files dropped together with the main file
 let modeSwitchSeq = 0;
+let renderDebounceTimer = null;
 const previewSessionToken = (globalThis.crypto && crypto.randomUUID)
   ? crypto.randomUUID()
   : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+function cancelPendingRender() {
+  if (renderDebounceTimer !== null) {
+    clearTimeout(renderDebounceTimer);
+    renderDebounceTimer = null;
+  }
+}
 
 function initializeSandboxFrame() {
   const sandboxUrl = new URL("sandbox.html", window.location.href);
@@ -284,6 +292,48 @@ function toRenderableDocument(source, mode) {
       background-color: var(--color-border);
       margin: 2rem 0;
     }
+
+    .mermaid-diagram {
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+      margin: 0 0 1.25rem 0;
+    }
+
+    .mermaid-diagram svg {
+      max-width: 100%;
+      height: auto;
+      flex-shrink: 0;
+    }
+
+    .mermaid-error {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: left;
+      border: 1.5px solid #ef4444;
+      background-color: #fef2f2;
+      border-radius: 8px;
+      padding: 12px 16px;
+      margin: 0 0 1.25rem 0;
+    }
+
+    .mermaid-error-title {
+      font-weight: 700;
+      color: #b91c1c;
+      margin-bottom: 4px;
+    }
+
+    .mermaid-error-message {
+      color: #7f1d1d;
+      font-size: 0.9em;
+      white-space: pre-wrap;
+      margin-bottom: 10px;
+    }
+
+    .mermaid-error pre {
+      margin: 0;
+    }
   </style>
 </head>
 <body>
@@ -311,7 +361,12 @@ function sendPreviewToSandbox() {
     return;
   }
   previewFrame.contentWindow.postMessage(
-    { type: "render-html", token: previewSessionToken, html: pendingPreviewHtml },
+    {
+      type: "render-html",
+      token: previewSessionToken,
+      html: pendingPreviewHtml,
+      markdown: editorMode === "markdown"
+    },
     "*"
   );
 }
@@ -464,6 +519,7 @@ function updateModeUI(newMode) {
 function switchMode(newMode, contentOverride) {
   const currentSeq = ++modeSwitchSeq;
   if (editorMode === newMode) return;
+  cancelPendingRender();
   
   // Save current before switching
   const prevKey = editorMode === "markdown" ? STORAGE_MD_KEY : STORAGE_HTML_KEY;
@@ -584,7 +640,16 @@ editorInput.addEventListener("drop", async (event) => {
 });
 
 editorInput.addEventListener("input", () => {
-  renderPreview();
+  if (editorMode === "markdown" && /(?:```|~~~)\s*mermaid/i.test(editorInput.value)) {
+    cancelPendingRender();
+    renderDebounceTimer = setTimeout(() => {
+      renderDebounceTimer = null;
+      renderPreview();
+    }, 250);
+  } else {
+    cancelPendingRender();
+    renderPreview();
+  }
   saveState();
 });
 
